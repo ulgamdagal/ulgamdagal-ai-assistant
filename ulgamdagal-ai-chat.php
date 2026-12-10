@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Ulgamdagal AI Chat
  * Description: Умный ИИ-чат для сайта с функцией вызова живого оператора в бот. Искусственный интеллект отвечает на вопросы клиентов 24/7, а сложные диалоги одним кликом переводит на менеджера. Для получения API-ключа напишите в Telegram: @ulgamdagal_support
- * Version: 1.1.3
+ * Version: 1.1.4
  * Author: Ulgamdagal Team
  * Author URI: https://api.ulgamdagal.com
  * Requires at least: 6.2
@@ -213,18 +213,18 @@ final class Ulgamdagal_AI_Chat {
 
     public static function admin_assets($hook) {
         if (($hook === self::$settings_hook && current_user_can('manage_options')) || ($hook === self::$logs_hook && self::can_manage_chats())) {
-            wp_enqueue_style('ulgamdagal-admin-ui',plugins_url('assets/admin-ui.css',__FILE__),array(),'1.1.3');
+            wp_enqueue_style('ulgamdagal-admin-ui',plugins_url('assets/admin-ui.css',__FILE__),array(),'1.1.4');
         }
         if ($hook === self::$settings_hook && current_user_can('manage_options')) {
-            wp_enqueue_script('ulgamdagal-admin-ui',plugins_url('assets/admin-ui.js',__FILE__),array(),'1.1.3',true);
+            wp_enqueue_script('ulgamdagal-admin-ui',plugins_url('assets/admin-ui.js',__FILE__),array(),'1.1.4',true);
         }
         if ($hook === self::$settings_hook) {
             wp_enqueue_media();
-            wp_enqueue_script('ulgamdagal-ai-colors', plugins_url('assets/appearance.js', __FILE__), array(), '1.1.3', true);
-            wp_enqueue_script('ulgamdagal-ai-chat-admin', plugins_url('assets/admin.js', __FILE__), array(), '1.1.3', true);
+            wp_enqueue_script('ulgamdagal-ai-colors', plugins_url('assets/appearance.js', __FILE__), array(), '1.1.4', true);
+            wp_enqueue_script('ulgamdagal-ai-chat-admin', plugins_url('assets/admin.js', __FILE__), array(), '1.1.4', true);
         }
         if ($hook === self::$logs_hook && self::can_manage_chats()) {
-            wp_enqueue_script('ulgamdagal-ai-chat-logs', plugins_url('assets/logs.js', __FILE__), array(), '1.1.3-sound-1', true);
+            wp_enqueue_script('ulgamdagal-ai-chat-logs', plugins_url('assets/logs.js', __FILE__), array(), '1.1.4-sound-1', true);
         }
     }
 
@@ -278,7 +278,7 @@ final class Ulgamdagal_AI_Chat {
         }
         ?>
         <div class="wrap ulg-admin ulg-admin--settings">
-        <header class="ulg-hero"><div><span class="ulg-eyebrow">Ulgamdagal · рабочее пространство</span><h1>Ваш ассистент на сайте <span class="ulg-version">1.1.3</span></h1><p>Всё для общения с клиентами: от первого ответа до помощи оператора.</p></div><a href="<?php echo esc_url(admin_url('admin.php?page=ulgamdagal-ai-logs')); ?>">Открыть журнал →</a></header>
+        <header class="ulg-hero"><div><span class="ulg-eyebrow">Ulgamdagal · рабочее пространство</span><h1>Ваш ассистент на сайте <span class="ulg-version">1.1.4</span></h1><p>Всё для общения с клиентами: от первого ответа до помощи оператора.</p></div><a href="<?php echo esc_url(admin_url('admin.php?page=ulgamdagal-ai-logs')); ?>">Открыть журнал →</a></header>
         <nav class="ulg-section-nav" aria-label="Разделы настроек"><a href="#ulg-connect">Подключение</a></nav>
         <section class="ulg-card" id="ulg-connect"><h2>Подключение к сервису</h2><p class="ulg-card-intro">Сохраните API-ключ и проверьте доступ к сервису.</p>
         <span class="ulg-key-state"><?php echo self::key() !== '' ? 'Ключ сохранён · соединение проверяется отдельно' : 'Для подключения нужен API-ключ'; ?></span>
@@ -871,7 +871,7 @@ final class Ulgamdagal_AI_Chat {
             $score = $id === $current_product_id ? 1 : 0;
             $matched_models = array();
             foreach ($terms as $term) {
-                if (preg_match('/(?<![\p{L}\p{N}])' . preg_quote($term, '/') . '(?![\p{L}\p{N}])/iu', $haystack)) {
+                if (self::catalog_term_matches($term, $haystack)) {
                     $score += in_array($term, $models, true) ? 100 : 5;
                     if (in_array($term, $models, true)) { $matched_models[] = $term; }
                 }
@@ -882,14 +882,14 @@ final class Ulgamdagal_AI_Chat {
             $identity = array_intersect($terms, array('redmi', 'poco', 'iphone', 'galaxy', 'honor', 'huawei', 'realme', 'oppo', 'vivo', 'nokia', 'infinix', 'tecno', 'note', 'pro', 'plus', 'ultra', 'max'));
             $identity_matches = true;
             foreach ($identity as $term) {
-                if (!preg_match('/(?<![\p{L}\p{N}])' . preg_quote($term, '/') . '(?![\p{L}\p{N}])/iu', $haystack)) { $identity_matches = false; break; }
+                if (!self::catalog_term_matches($term, $haystack)) { $identity_matches = false; break; }
             }
             if (!$identity_matches) { continue; }
             if (in_array('redmi', $terms, true) && $models && !in_array('note', $terms, true) && preg_match('/\bnote\b/i', $haystack)) { continue; }
             $ranked[] = array('product' => $product, 'score' => $score);
         }
         usort($ranked, function ($a, $b) { return $b['score'] <=> $a['score']; });
-        $lines = array('Это ограниченная поисковая подборка, не весь каталог. Отсутствие совпадения НЕ означает отсутствие товара в магазине. Если нужная модель или вариант не подтверждены, скажи, что поиск не подтвердил наличие, и предложи уточнить ссылку или вариант. Не переноси цену и наличие одного варианта на другой.');
+        $lines = array('Это ограниченная поисковая подборка, не весь каталог. Отсутствие совпадения НЕ означает отсутствие товара в магазине. Если нужная модель или вариант не подтверждены, скажи, что поиск не подтвердил наличие, и предложи уточнить ссылку или вариант. Не переноси цену и наличие одного варианта на другой. Не утверждай по своим знаниям, что модель не существует или ещё не выпущена: о наличии суди только по этой подборке.');
         $selected_ids = array();
         if ($followup) { $lines[] = 'Ниже актуальные данные товаров из предыдущего вопроса этого диалога. Уточнение объёма памяти относится к ним. Если товаров несколько и выбор неоднозначен, уточни модель.'; }
         foreach (array_slice($ranked, 0, 4) as $item) {
@@ -921,6 +921,14 @@ final class Ulgamdagal_AI_Chat {
         return implode("\n", $lines);
     }
 
+    // '18pro' also matches '18 pro' and '18-pro', so spacing never hides a model.
+    private static function catalog_term_matches($term, $haystack) {
+        $parts = preg_split('/(?<=[0-9])(?=\p{L})|(?<=\p{L})(?=[0-9])/u', (string) $term, -1, PREG_SPLIT_NO_EMPTY);
+        if (!$parts) { return false; }
+        $pattern = implode('[\s\-]*', array_map(function ($part) { return preg_quote($part, '/'); }, $parts));
+        return (bool) preg_match('/(?<![\p{L}\p{N}])' . $pattern . '(?![\p{L}\p{N}])/iu', (string) $haystack);
+    }
+
     private static function catalog_normalize($message) {
         $message = (string) $message;
         $aliases = array(
@@ -937,6 +945,9 @@ final class Ulgamdagal_AI_Chat {
         }
         $message = preg_replace('/([0-9]+)\s*(?:гб|gb)(?![\p{L}])/iu', '$1gb', $message);
         $message = preg_replace('/([0-9]+)\s*(?:тб|tb)(?![\p{L}])/iu', '$1tb', $message);
+        // '18Pro' -> '18 pro', '15ProMax' -> '15 pro max': product names write the suffix separately.
+        $message = preg_replace('/(?:(?<=[0-9])|(?<![\p{L}\p{N}]))(pro)(max|plus)(?![\p{L}])/iu', '$1 $2', $message);
+        $message = preg_replace('/(?<=[0-9])(pro|max|plus|ultra|mini|lite)(?![\p{L}])/iu', ' $1', $message);
         $message = preg_replace('/\b(redmi|xiaomi|poco|samsung|galaxy|iphone|honor|huawei|realme|oppo|vivo|nokia|infinix|tecno|note)\s*-?\s*(?=[0-9])/i', '$1 ', $message);
         return function_exists('mb_strtolower') ? mb_strtolower($message, 'UTF-8') : strtr($message, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz');
     }
@@ -946,6 +957,7 @@ final class Ulgamdagal_AI_Chat {
         $words = preg_split('/[^\p{L}\p{N}]+/u', (string) $message, -1, PREG_SPLIT_NO_EMPTY);
         $stop = array(
             'сколько', 'стоит', 'цена', 'какая', 'какой', 'какие', 'товар', 'товары', 'есть', 'наличии', 'магазине', 'вас', 'мне', 'покажи',
+            'как', 'купить', 'куплю', 'хочу', 'можно', 'точно', 'рассрочку', 'рассрочка', 'рассрочке', 'кредит', 'кредиту',
             'näçe', 'bahasy', 'haryt', 'harytlar', 'barmy', 'dükanda', 'görkez',
             'how', 'much', 'price', 'what', 'which', 'product', 'products', 'have', 'store', 'show', 'the', 'you',
         );
@@ -1223,9 +1235,9 @@ final class Ulgamdagal_AI_Chat {
         $avatar_id = absint($settings['avatar_id'] ?? 0);
         $avatar_url = $avatar_id ? wp_get_attachment_image_url($avatar_id, 'thumbnail') : '';
         if (!$avatar_url) { $avatar_url = plugins_url('assets/avatar-default.png', __FILE__); }
-        wp_enqueue_style('ulgamdagal-ai-chat', plugins_url('assets/chat.css', __FILE__), array(), '1.1.3');
-        wp_enqueue_script('ulgamdagal-link-policy', plugins_url('assets/link-policy.js', __FILE__), array(), '1.1.3', true);
-        wp_enqueue_script('ulgamdagal-ai-chat', plugins_url('assets/chat.js', __FILE__), array('ulgamdagal-link-policy'), '1.1.3-operator-1', true);
+        wp_enqueue_style('ulgamdagal-ai-chat', plugins_url('assets/chat.css', __FILE__), array(), '1.1.4');
+        wp_enqueue_script('ulgamdagal-link-policy', plugins_url('assets/link-policy.js', __FILE__), array(), '1.1.4', true);
+        wp_enqueue_script('ulgamdagal-ai-chat', plugins_url('assets/chat.js', __FILE__), array('ulgamdagal-link-policy'), '1.1.4-operator-1', true);
         ob_start(); ?>
         <div style="<?php echo esc_attr(Ulgamdagal_Chat_Appearance::style($settings['colors'] ?? array()) . Ulgamdagal_Widget_Settings::style($settings)); ?>" class="ulgamdagal-chat-shell<?php echo $floating ? ' ulgamdagal-chat-shell--floating is-closed ulgamdagal-side-' . (($settings['widget_side'] ?? '') === 'left' ? 'left' : 'right') : ''; ?>">
         <?php if ($floating) { ?><button class="ulgamdagal-launcher" type="button" aria-expanded="false" aria-label="Открыть чат"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4.75h16v11.5H9l-5 3v-14.5Z"/></svg></button><?php } ?>
@@ -1248,9 +1260,9 @@ final class Ulgamdagal_AI_Chat {
         $settings = get_option(self::OPTION, array());
         if (empty($settings['floating_chat'])) { return; }
         if (!current_user_can('manage_options') && empty($settings['public_chat'])) { return; }
-        wp_enqueue_style('ulgamdagal-ai-chat', plugins_url('assets/chat.css', __FILE__), array(), '1.1.3');
-        wp_enqueue_script('ulgamdagal-link-policy', plugins_url('assets/link-policy.js', __FILE__), array(), '1.1.3', true);
-        wp_enqueue_script('ulgamdagal-ai-chat', plugins_url('assets/chat.js', __FILE__), array('ulgamdagal-link-policy'), '1.1.3-operator-1', true);
+        wp_enqueue_style('ulgamdagal-ai-chat', plugins_url('assets/chat.css', __FILE__), array(), '1.1.4');
+        wp_enqueue_script('ulgamdagal-link-policy', plugins_url('assets/link-policy.js', __FILE__), array(), '1.1.4', true);
+        wp_enqueue_script('ulgamdagal-ai-chat', plugins_url('assets/chat.js', __FILE__), array('ulgamdagal-link-policy'), '1.1.4-operator-1', true);
     }
 }
 Ulgamdagal_AI_Chat::init();
