@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Ulgamdagal AI Chat
  * Description: Умный ИИ-чат для сайта с функцией вызова живого оператора в бот. Искусственный интеллект отвечает на вопросы клиентов 24/7, а сложные диалоги одним кликом переводит на менеджера. Для получения API-ключа напишите в Telegram: @ulgamdagal_support
- * Version: 1.1.5
+ * Version: 1.1.8
  * Author: Ulgamdagal Team
  * Author URI: https://api.ulgamdagal.com
  * Requires at least: 6.2
@@ -33,6 +33,7 @@ require_once __DIR__ . '/appearance.php';
 require_once __DIR__ . '/widget-settings.php';
 require_once __DIR__ . '/material-documents.php';
 require_once __DIR__ . '/knowledge-sync.php';
+require_once __DIR__ . '/catalog-budget.php';
 
 final class Ulgamdagal_AI_Chat {
     const OPTION = 'ulgamdagal_ai_settings';
@@ -114,6 +115,7 @@ final class Ulgamdagal_AI_Chat {
             'key' => !empty($input['delete_key']) ? '' : ($key !== '' ? $key : ($old['key'] ?? '')),
             'telegram_enabled' => !empty($input['telegram_enabled']) ? 1 : 0,
             'woocommerce' => !empty($input['woocommerce']) ? 1 : 0,
+            'usd_rate' => self::sanitize_rate($input['usd_rate'] ?? ''),
             'assistant_name' => $assistant_name,
             'store_info' => $store_info,
             'knowledge_pages' => $knowledge_pages,
@@ -155,6 +157,11 @@ final class Ulgamdagal_AI_Chat {
             $user = get_userdata($user_id);
             if ($user) { $user->add_cap('ulgamdagal_ai_manage_chats'); }
         }
+    }
+
+    private static function sanitize_rate($value) {
+        $value = is_scalar($value) ? str_replace(',', '.', trim((string) $value)) : '';
+        return is_numeric($value) && $value > 0 && $value <= 100000 ? (string) (float) $value : '';
     }
 
     private static function sanitize_blocklist($value) {
@@ -278,7 +285,7 @@ final class Ulgamdagal_AI_Chat {
         }
         ?>
         <div class="wrap ulg-admin ulg-admin--settings">
-        <header class="ulg-hero"><div><span class="ulg-eyebrow">Ulgamdagal · рабочее пространство</span><h1>Ваш ассистент на сайте <span class="ulg-version">1.1.5</span></h1><p>Всё для общения с клиентами: от первого ответа до помощи оператора.</p></div><a href="<?php echo esc_url(admin_url('admin.php?page=ulgamdagal-ai-logs')); ?>">Открыть журнал →</a></header>
+        <header class="ulg-hero"><div><span class="ulg-eyebrow">Ulgamdagal · рабочее пространство</span><h1>Ваш ассистент на сайте <span class="ulg-version">1.1.8</span></h1><p>Всё для общения с клиентами: от первого ответа до помощи оператора.</p></div><a href="<?php echo esc_url(admin_url('admin.php?page=ulgamdagal-ai-logs')); ?>">Открыть журнал →</a></header>
         <nav class="ulg-section-nav" aria-label="Разделы настроек"><a href="#ulg-connect">Подключение</a></nav>
         <section class="ulg-card" id="ulg-connect"><h2>Подключение к сервису</h2><p class="ulg-card-intro">Сохраните API-ключ и проверьте доступ к сервису.</p>
         <span class="ulg-key-state"><?php echo self::key() !== '' ? 'Ключ сохранён · соединение проверяется отдельно' : 'Для подключения нужен API-ключ'; ?></span>
@@ -345,6 +352,10 @@ final class Ulgamdagal_AI_Chat {
         </td></tr><tr><th>WooCommerce</th><td>
         <label><input type="checkbox" name="ulgamdagal_ai_settings[woocommerce]" value="1" <?php checked(!empty($settings['woocommerce'])); ?>> Добавлять в запрос данные подходящих опубликованных товаров</label>
         <p class="description">Передаются название, отображаемая цена, наличие и ссылка — не заказы и не данные покупателей.</p>
+        <p><label>Курс: 1 USD = <input type="text" inputmode="decimal" size="8" name="ulgamdagal_ai_settings[usd_rate]" value="<?php echo esc_attr($settings['usd_rate'] ?? ''); ?>"> TMT</label></p>
+        <p class="description">Нужен, если цены в WooCommerce заведены в долларах: по нему бюджет посетителя в манатах сравнивается с ценами. Пустое поле — курс берётся из «Информации о магазине» и материалов (например, «1 USD = 18.30 TMT»).<?php
+        $ulg_rate = Ulgamdagal_Catalog_Budget::rate($settings);
+        echo ' Сейчас используется: ' . ($ulg_rate > 0 ? esc_html('1 USD = ' . $ulg_rate . ' TMT') : 'курс не найден') . '.'; ?></p>
         </td></tr><tr><th>Доступ посетителей</th><td>
         <label><input type="checkbox" name="ulgamdagal_ai_settings[public_chat]" value="1" <?php checked(!empty($settings['public_chat'])); ?>> Разрешить публичный чат</label>
         <p class="description">После включения шорткод и серверный прокси станут доступны посетителям без входа. API-ключ останется на сервере.</p>
@@ -583,8 +594,11 @@ final class Ulgamdagal_AI_Chat {
         if (!empty($settings['woocommerce'])) {
             // Read only server-selected IDs belonging to this authenticated conversation.
             $previous_ids = $conversation_id === null ? array() : get_transient('ulgamdagal_products_' . hash('sha256', $session_hash . '|' . $conversation_id));
-            $previous_ids = is_array($previous_ids) ? array_slice(array_map('absint', $previous_ids), 0, 4) : array();
-            $catalog_context = self::woocommerce_context(trim($message), absint($request->get_param('product_id')), $previous_ids, $catalog_ids);
+            $previous_ids = is_array($previous_ids) ? array_slice(array_map('absint', $previous_ids), 0, 5) : array();
+            $catalog_context = self::budget_context(trim($message), $session_hash, $previous_ids, $settings, $catalog_ids);
+            if ($catalog_context === '') {
+                $catalog_context = self::woocommerce_context(trim($message), absint($request->get_param('product_id')), $previous_ids, $catalog_ids);
+            }
             if ($catalog_context !== '') {
                 $gateway_facts['catalog'] = $catalog_context;
             }
@@ -816,7 +830,27 @@ final class Ulgamdagal_AI_Chat {
     }
 
     private static function catalog_price($product) {
-        return $product->get_price() === '' ? 'цена не указана' : self::catalog_text(wc_price(wc_get_price_to_display($product)));
+        if ($product->get_price() === '') { return 'цена не указана'; }
+        static $rate = null;
+        if ($rate === null) { $rate = Ulgamdagal_Catalog_Budget::rate(get_option(self::OPTION, array())); }
+        if ($rate > 0 && self::catalog_saved_currency() === 'USD') {
+            $usd = (float) wc_get_price_to_display($product, array('price' => self::catalog_saved_amount($product)));
+            return self::budget_number($usd * $rate) . ' TMT (' . number_format($usd, 2, '.', '') . ' USD)';
+        }
+        return self::catalog_text(wc_price(wc_get_price_to_display($product)));
+    }
+
+    // The saved shop currency, before a currency converter plugin replaces it on the site.
+    private static function catalog_saved_currency() {
+        $options = wp_load_alloptions();
+        return $options['woocommerce_currency'] ?? get_option('woocommerce_currency', get_woocommerce_currency());
+    }
+
+    // The price in the saved currency. A lower displayed price is a discount; a higher one is already converted.
+    private static function catalog_saved_amount($product) {
+        $amount = (float) $product->get_price();
+        $saved = (float) $product->get_price('edit');
+        return $saved > 0 && ($amount <= 0 || $amount > $saved) ? $saved : $amount;
     }
 
     private static function catalog_followup($message) {
@@ -894,10 +928,10 @@ final class Ulgamdagal_AI_Chat {
             $ranked[] = array('product' => $product, 'score' => $score);
         }
         usort($ranked, function ($a, $b) { return $b['score'] <=> $a['score']; });
-        $lines = array('Это ограниченная поисковая подборка, не весь каталог. Отсутствие совпадения НЕ означает отсутствие товара в магазине. Если нужная модель или вариант не подтверждены, скажи, что поиск не подтвердил наличие, и предложи уточнить ссылку или вариант. Не переноси цену и наличие одного варианта на другой. Не утверждай по своим знаниям, что модель не существует или ещё не выпущена: о наличии суди только по этой подборке.');
+        $lines = array('Это ограниченная поисковая подборка, не весь каталог. Отсутствие совпадения НЕ означает отсутствие товара в магазине. Если нужная модель или вариант не подтверждены, скажи, что поиск не подтвердил наличие, и предложи уточнить ссылку или вариант. Не переноси цену и наличие одного варианта на другой. Не утверждай по своим знаниям, что модель не существует или ещё не выпущена: о наличии суди только по этой подборке. Если рядом с ценой указаны TMT и USD, это одна и та же цена: сумма в TMT (манатах) уже пересчитана, не умножай её на курс.');
         $selected_ids = array();
         if ($followup) { $lines[] = 'Ниже актуальные данные товаров из предыдущего вопроса этого диалога. Уточнение объёма памяти относится к ним. Если товаров несколько и выбор неоднозначен, уточни модель.'; }
-        foreach (array_slice($ranked, 0, 3) as $item) {
+        foreach (array_slice($ranked, 0, $followup ? 5 : 3) as $item) {
             $product = $item['product'];
             $selected_ids[] = $product->get_id();
             $lines[] = '- Товар: ' . self::catalog_text($product->get_name()) . '; ссылка: ' . esc_url_raw(get_permalink($product->get_id()));
@@ -926,6 +960,171 @@ final class Ulgamdagal_AI_Chat {
         }
         if (!$ranked) { $lines[] = 'Поиск не нашёл подтверждённых совпадений.'; }
         return implode("\n", $lines);
+    }
+
+    // 'Телефоны до 3000': choose products by price in the shop section, not by words in the title. '' = no budget in the question.
+    private static function budget_context($message, $session_hash, $previous_ids, $settings, &$selected_ids) {
+        if (!class_exists('WooCommerce') || !function_exists('wc_get_product')) { return ''; }
+        $state_key = 'ulgamdagal_budget_' . $session_hash;
+        $previous = get_transient($state_key);
+        $previous = is_array($previous) ? $previous : array();
+        $budget = Ulgamdagal_Catalog_Budget::parse(self::catalog_normalize($message), !empty($previous));
+        if (!$budget) {
+            // A new subject ends the budget question; 'а какие цвета?' does not.
+            if ($previous && !self::catalog_followup($message)) { delete_transient($state_key); }
+            return '';
+        }
+        $subject = $budget['rest'];
+        $terms = self::budget_terms($subject);
+        if (!$terms && !empty($previous['subject'])) {
+            $subject = $previous['subject'];
+            $terms = self::budget_terms($subject);
+        }
+        if ($budget['currency'] === '' && !empty($previous['currency'])) { $budget['currency'] = $previous['currency']; }
+        set_transient($state_key, array('subject' => $subject, 'currency' => $budget['currency']), DAY_IN_SECONDS);
+
+        $shown = get_woocommerce_currency();
+        $stored = self::catalog_saved_currency();
+        $rate = Ulgamdagal_Catalog_Budget::rate($settings);
+        // An amount without a currency is manats; only a shop in a third currency (RUB, EUR) means its own one.
+        $currency = $budget['currency'] ?: (in_array($shown, array('TMT', 'TMM', 'USD'), true) ? 'TMT' : $shown);
+        $to_stored = Ulgamdagal_Catalog_Budget::factor($currency, $stored, $rate);
+        $from_shown = Ulgamdagal_Catalog_Budget::factor($shown, $currency, $rate);
+        $comparable = $to_stored > 0 || $from_shown > 0;
+        // Count from the saved price when possible: a converter may already have changed the displayed one.
+        $from_saved = $to_stored > 0;
+        $factor = $from_saved ? 1 / $to_stored : $from_shown;
+
+        $brands = array('redmi', 'xiaomi', 'poco', 'samsung', 'galaxy', 'iphone', 'apple', 'honor', 'huawei', 'realme', 'oppo', 'vivo', 'nokia', 'infinix', 'tecno', 'note', 'pro', 'plus', 'ultra', 'max');
+        $required = array();
+        foreach ($terms as $i => $term) {
+            $model = preg_match('/[a-z]/i', $term) && preg_match('/[0-9]/', $term) && !preg_match('/^[0-9]+(?:gb|tb)$/iD', $term);
+            $number = $i > 0 && preg_match('/^[0-9]+$/D', $term) && in_array($terms[$i - 1], $brands, true);
+            if ($model || $number || in_array($term, $brands, true)) { $required[] = $term; }
+        }
+        $categories = array();
+        foreach (array_diff($terms, $required) as $term) {
+            $categories = self::budget_categories($term);
+            if ($categories) { break; }
+        }
+        // 'А до 3000 есть?' after a list of products means the same section.
+        if (!$terms && $previous_ids) {
+            foreach ($previous_ids as $id) {
+                $found = wp_get_post_terms($id, 'product_cat', array('fields' => 'ids'));
+                if (is_array($found)) { $categories = array_merge($categories, $found); }
+            }
+            $categories = array_values(array_unique($categories));
+        }
+        $searches = array(implode(' ', $required));
+        if (!$categories && !$required && $terms) { $searches = array_slice($terms, 0, 3); }
+
+        $min = $budget['min'] * $to_stored;
+        $max = $budget['max'] * $to_stored;
+        // Best offers inside the budget first; without a known rate the cheapest ones are the only safe choice.
+        $items = self::budget_products($searches, $categories, $required, $terms, $min, $max, $max > 0 ? 'DESC' : 'ASC', $comparable ? $budget : array('min' => 0, 'max' => 0), $factor, $from_saved);
+        $nearest = false;
+        if (!$items && $comparable) {
+            $nearest = true;
+            $items = self::budget_products($searches, $categories, $required, $terms, 0, 0, $budget['max'] > 0 ? 'ASC' : 'DESC', array('min' => 0, 'max' => 0), $factor, $from_saved);
+        }
+        $items = array_slice($items, 0, $comparable ? 5 : 8);
+        $selected_ids = array_slice(array_column($items, 'id'), 0, 5);
+
+        $label = $currency === 'TMT' ? 'TMT (манат)' : $currency;
+        $limits = trim(($budget['min'] > 0 ? 'от ' . self::budget_number($budget['min']) : '') . ($budget['max'] > 0 ? ' до ' . self::budget_number($budget['max']) : ''));
+        $lines = array('Бюджет посетителя: ' . $limits . ' ' . $label . '.' . ($currency === 'TMT' ? ' Сумма без названия валюты — это манаты, а не доллары. Цены называй в манатах.' : ''));
+        if (!$items) {
+            $lines[] = 'Поиск не подтвердил подходящих товаров. Это не означает, что их нет в магазине: предложи уточнить раздел, модель или бюджет.';
+            return implode("\n", $lines);
+        }
+        if (!$comparable) {
+            $lines[] = 'Курс валюты каталога плагину не известен, поэтому товары НЕ отобраны по бюджету: ниже самые недорогие в наличии. Если курс есть в сведениях о магазине, сам переведи цены и назови только подходящие. Если курса нет, не утверждай, что товар подходит или что таких товаров нет.';
+        } elseif ($nearest) {
+            $lines[] = 'В этом бюджете поиск ничего в наличии не нашёл. Ниже ближайшие по цене товары, они НЕ входят в бюджет: скажи об этом прямо и предложи их как альтернативу.';
+        } else {
+            $lines[] = 'Товары ниже уже отобраны по цене и есть в продаже: все они подходят под бюджет. Предложи их посетителю. Не говори, что подходящих товаров нет, и не предлагай другие товары дороже бюджета. Это часть подборки, а не весь каталог.';
+        }
+        foreach ($items as $item) {
+            $lines[] = '- Товар: ' . self::catalog_text($item['product']->get_name()) . '; ссылка: ' . esc_url_raw(get_permalink($item['id']));
+            foreach (array_slice($item['offers'], 0, 3) as $offer) {
+                $price = $comparable ? self::budget_number($offer['price']) . ' ' . $currency : self::catalog_price($offer['product']);
+                $lines[] = ($offer['attributes'] !== '' ? '  Вариант: ' . $offer['attributes'] . '; цена: ' : 'Цена: ') . $price . '; ' . self::catalog_stock($offer['product']);
+            }
+        }
+        return implode("\n", $lines);
+    }
+
+    private static function budget_number($value) { return number_format((float) $value, 0, '.', ' '); }
+
+    private static function budget_terms($subject) {
+        $noise = array('нужен', 'нужна', 'нужно', 'нужны', 'ищу', 'найди', 'найдите', 'подбери', 'подберите', 'подскажи', 'подскажите', 'посоветуйте', 'посоветуй', 'покажите', 'предложи', 'предложите', 'что', 'чего', 'нибудь', 'что-то', 'для', 'или', 'при', 'это', 'если', 'мой', 'меня', 'нас', 'можете', 'хороший', 'хорошие', 'хорошую', 'недорогой', 'недорогие', 'дешевый', 'дешевые', 'дешёвые', 'варианты', 'вариант', 'модели', 'модель', 'здравствуйте', 'привет', 'добрый', 'день', 'пожалуйста', 'сумму', 'сумма', 'теперь', 'тогда', 'другие', 'другой', 'ещё', 'еще', 'имел', 'имею', 'виду', 'нет', 'bar', 'gerek');
+        return array_values(array_diff(self::product_search_terms($subject), $noise));
+    }
+
+    // Sections named by the word itself ('Телефоны') win over 'Аксессуары для телефонов'.
+    private static function budget_categories($word) {
+        $categories = get_terms(array('taxonomy' => 'product_cat', 'hide_empty' => false, 'number' => 1000));
+        if (!is_array($categories)) { return array(); }
+        $exact = array();
+        $first = array();
+        foreach ($categories as $category) {
+            $words = preg_split('/[^\p{L}\p{N}]+/u', html_entity_decode($category->name, ENT_QUOTES, 'UTF-8'), -1, PREG_SPLIT_NO_EMPTY);
+            if (!$words || !Ulgamdagal_Catalog_Budget::same_word($word, $words[0])) { continue; }
+            if (count($words) === 1) { $exact[] = (int) $category->term_id; } else { $first[] = (int) $category->term_id; }
+        }
+        return $exact ?: $first;
+    }
+
+    private static function budget_products($searches, $categories, $required, $terms, $min, $max, $order, $budget, $factor, $from_saved) {
+        $price = array('key' => '_price', 'type' => 'DECIMAL(20,4)', 'value' => 0, 'compare' => '>');
+        // A small margin covers rounding and taxes; the exact price is checked below.
+        if ($max > 0) { $price = array_merge($price, array('value' => array(max(0.0001, $min * 0.8), $max * 1.2), 'compare' => 'BETWEEN')); }
+        elseif ($min > 0) { $price['value'] = $min * 0.8; }
+        $ids = array();
+        foreach (array_unique($searches) as $search) {
+            $args = array(
+                'post_type' => 'product', 'post_status' => 'publish', 'has_password' => false,
+                'posts_per_page' => 40, 'no_found_rows' => true,
+                'meta_query' => array('price' => $price, 'stock' => array('key' => '_stock_status', 'value' => 'outofstock', 'compare' => '!=')),
+                'orderby' => array('price' => $order, 'ID' => 'DESC'),
+            );
+            if ($search !== '') { $args['s'] = $search; }
+            if ($categories) { $args['tax_query'] = array(array('taxonomy' => 'product_cat', 'field' => 'term_id', 'terms' => $categories)); }
+            $query = new WP_Query($args);
+            $ids = array_merge($ids, wp_list_pluck($query->posts, 'ID'));
+        }
+        $items = array();
+        foreach (array_unique($ids) as $id) {
+            $product = wc_get_product($id);
+            if (!$product || !self::catalog_public($id) || !$product->is_visible() || !$product->is_in_stock()) { continue; }
+            $haystack = self::catalog_normalize($product->get_name() . ' ' . $product->get_sku());
+            foreach ($required as $term) {
+                if (!self::catalog_term_matches($term, $haystack)) { continue 2; }
+            }
+            if (in_array('redmi', $terms, true) && count($required) > 1 && !in_array('note', $terms, true) && preg_match('/\bnote\b/i', $haystack)) { continue; }
+            $offers = array();
+            $children = $product->is_type('variable') ? self::catalog_variant_candidates($product->get_children(), $terms, 20) : array($id);
+            foreach ($children as $child_id) {
+                $offer = $child_id === $id ? $product : wc_get_product($child_id);
+                if (!$offer || $offer->get_price() === '' || !$offer->is_in_stock()) { continue; }
+                if ($child_id !== $id && (!self::catalog_public($child_id) || !$offer->variation_is_visible())) { continue; }
+                $amount = $from_saved ? self::catalog_saved_amount($offer) : (float) $offer->get_price();
+                $value = round((float) wc_get_price_to_display($offer, array('price' => $amount)) * ($factor > 0 ? $factor : 1));
+                if ($value <= 0 || ($budget['max'] > 0 && $value > $budget['max']) || $value < $budget['min']) { continue; }
+                $attributes = $child_id === $id ? '' : self::catalog_text(wc_get_formatted_variation($offer, true, true, false));
+                $offers[] = array('product' => $offer, 'price' => $value, 'attributes' => $attributes,
+                    'score' => count(array_intersect(self::product_search_terms($attributes), $terms)));
+            }
+            if (!$offers) { continue; }
+            usort($offers, function ($a, $b) { return $b['score'] <=> $a['score'] ?: $a['price'] <=> $b['price']; });
+            $score = $offers[0]['score'];
+            foreach ($terms as $term) { $score += self::catalog_term_matches($term, $haystack) ? 1 : 0; }
+            $items[] = array('id' => $id, 'product' => $product, 'offers' => $offers, 'score' => $score, 'price' => $offers[0]['price']);
+        }
+        usort($items, function ($a, $b) use ($order) {
+            return $b['score'] <=> $a['score'] ?: ($order === 'DESC' ? $b['price'] <=> $a['price'] : $a['price'] <=> $b['price']);
+        });
+        return $items;
     }
 
     // Rank variation IDs by their stored attributes (one meta query), so a matching '512gb' or colour is never cut off.
